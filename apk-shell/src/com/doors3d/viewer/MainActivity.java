@@ -1,11 +1,15 @@
 package com.doors3d.viewer;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -13,7 +17,9 @@ import android.graphics.Color;
 
 public class MainActivity extends Activity {
 
+    private static final int REQ_FILE = 1101;
     private WebView web;
+    private ValueCallback<Uri[]> pendingFiles;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,10 +49,48 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
 
         web.setWebViewClient(new WebViewClient());
-        web.setInitialScale(0);
+
+        // 页面里 <input type="file"> 需要自己实现选择器，否则点了没反应
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (pendingFiles != null) {
+                    pendingFiles.onReceiveValue(null);
+                }
+                pendingFiles = callback;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                try {
+                    startActivityForResult(Intent.createChooser(i, "选择 RBX / RBXLX 文件"), REQ_FILE);
+                } catch (Exception e) {
+                    pendingFiles = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+
         web.loadUrl("file:///android_asset/index.html");
 
         goFullscreen();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE) {
+            Uri[] result = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                result = new Uri[]{ data.getData() };
+            }
+            if (pendingFiles != null) {
+                pendingFiles.onReceiveValue(result);
+                pendingFiles = null;
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     private void goFullscreen() {
@@ -71,9 +115,6 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             goFullscreen();
-            if (web != null && web.canGoBack()) {
-                // 保持页面唯一，不处理
-            }
         }
     }
 
@@ -84,5 +125,14 @@ public class MainActivity extends Activity {
         } else {
             super.onBackPressed();
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (pendingFiles != null) {
+            pendingFiles.onReceiveValue(null);
+            pendingFiles = null;
+        }
+        super.onDestroy();
     }
 }

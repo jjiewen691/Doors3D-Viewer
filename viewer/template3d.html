@@ -16,7 +16,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 
 /* 顶部信息 */
-#hud{position:fixed;left:12px;top:calc(var(--safe-t) + 10px);right:calc(var(--railw,150px) + 18px);
+#hud{position:fixed;left:88px;top:calc(var(--safe-t) + 10px);right:calc(var(--railw,150px) + 18px);
   pointer-events:none;z-index:5}
 #hud b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   text-shadow:0 1px 6px #000}
@@ -59,6 +59,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
   z-index:7;width:40px;height:36px;border-radius:11px;border:1px solid var(--line);
   background:rgba(18,22,29,.9);color:var(--txt);font-size:14px}
 #toggleList.closed{right:10px}
+
+/* 导入按钮（左上角） */
+#imp{position:fixed;left:10px;top:calc(var(--safe-t) + 10px);z-index:8;height:36px;min-width:44px;
+  padding:0 10px;border-radius:11px;border:1px solid #3a3050;background:linear-gradient(180deg,#241f38,rgba(20,17,30,.92));
+  color:#cfc6ff;font-size:12.5px;display:flex;align-items:center;gap:5px}
+#imp:active{background:#2d2648}
+#imp i{font-style:normal;font-size:15px;line-height:1}
 #load{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;display:none;
   background:rgba(12,15,20,.92);border:1px solid var(--line);border-radius:12px;padding:14px 20px;
   font-size:13px;color:#c9d2e2}
@@ -93,9 +100,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 <body>
 <canvas id="gl"></canvas>
 
-<div id="empty"><div class="box"><b>这里是空的</b>把右侧文件栏里的场景<br>拖到这里（或直接点一下）<br>就能看它的 3D 布局</div></div>
+<div id="empty"><div class="box"><b>这里是空的</b>把右侧文件栏里的场景<br>拖到这里（或直接点一下）<br>就能看它的 3D 布局<br><br>也可以点左上角「导入」<br>选手机里的 .rbx / .rbxl / .rbxm / .rbxlx</div></div>
 
 <div id="hud"><b id="fname">选择一个场景</b><span id="fstat">单指旋转 · 双指缩放/平移</span></div>
+
+<button id="imp" title="导入自己手机的 RBX / RBXLX 文件"><i>⬆</i>导入</button>
+<input id="impFile" type="file" accept=".rbxlx,.rbxmx,.rbxl,.rbxm,.rbx,.xml,application/xml,text/xml,application/octet-stream" multiple hidden>
 
 <button id="toggleList">☰</button>
 
@@ -132,7 +142,7 @@ const COLS = DATA.col;
 /* ---------------- 数据 ---------------- */
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 const railEl = document.getElementById('rail');
-let RAILW = Math.min(Math.round(window.innerWidth * 0.40), 168);
+let RAILW = Math.min(Math.round(window.innerWidth * 0.40), 220);
 if (RAILW < 108) RAILW = 108;
 document.documentElement.style.setProperty('--railw', RAILW + 'px');
 
@@ -141,22 +151,28 @@ const rlist = document.getElementById('rlist');
 function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function fmtMB(b){ return (b/1048576).toFixed(1)+' MB'; }
 (function buildList(){
+  renderList();
+})();
+function renderList(){
   const groups = new Map();
   DATA.f.forEach((f, i) => {
     const dir = f.p.includes('/') ? f.p.split('/')[0] : '根目录';
     if (!groups.has(dir)) groups.set(dir, []);
     groups.get(dir).push([f, i]);
   });
+  const order = [...groups.keys()].sort((x, y) => (x === '导入' ? -1 : 0) - (y === '导入' ? -1 : 0));
   let html = '';
-  for (const [dir, arr] of groups) {
+  for (const dir of order) {
+    const arr = groups.get(dir);
     html += '<div class="grp">' + esc(dir) + '</div>';
     for (const [f, i] of arr) {
       const nm = f.p.split('/').pop().replace(/\.(rbxlx|rbxmx)$/i, '');
-      html += '<div class="it" data-i="' + i + '">' + esc(nm) + '<small>' + f.np + ' 个零件</small></div>';
+      const cnt = (f.np || 0) + (f.nx || 0) + (f.nt || 0) + (f.nv || 0);
+      html += '<div class="it" data-i="' + i + '">' + esc(nm) + '<small>' + cnt + ' 个零件</small></div>';
     }
   }
   rlist.innerHTML = html;
-})();
+}
 
 let dragging = null, dragStart = null, ghost = document.getElementById('ghost');
 
@@ -225,6 +241,317 @@ window.addEventListener('pointerup', e => {
   const onCanvas = e.clientX < window.innerWidth - (railEl.classList.contains('hide') ? 0 : RAILW);
   if (st.moved) { if (onCanvas) loadFile(st.i); }
   else loadFile(st.i);
+});
+
+/* ---------------- 导入 RBXLX / RBXMX ---------------- */
+const PART_SET = new Set(['Part','MeshPart','WedgePart','CornerWedgePart','TrussPart',
+  'UnionOperation','NegateOperation','Seat','SpawnLocation','VehicleSeat']);
+const impBtn = document.getElementById('imp');
+const impInput = document.getElementById('impFile');
+function busy(msg){
+  const el = document.getElementById('load');
+  if (msg) { el.textContent = msg; el.classList.add('on'); } else el.classList.remove('on');
+}
+function readBuffer(file){
+  if (file.arrayBuffer) return file.arrayBuffer();
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(new Error('读取文件失败'));
+    r.readAsArrayBuffer(file);
+  });
+}
+function readText(file){
+  if (file.text) return file.text();
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(new Error('读取文件失败'));
+    r.readAsText(file, 'utf-8');
+  });
+}
+
+/* 把一份 rbxlx/rbxmx 解析成与内置数据相同的结构（分桶 d 大件 / x 细件 / t 半透明 / v 隐形） */
+function parseRbxlx(text, name, size){
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('不是合法的 XML');
+  const items = doc.getElementsByTagName('Item');
+  const normal = [], extra = [], trans = [], invis = [];
+  const colMap = new Map();
+  for (let i = 0; i < COLS.length; i++) colMap.set(COLS[i], i);
+  const num = (el, tag) => {
+    const e = el.getElementsByTagName(tag)[0];
+    const v = e ? parseFloat(e.textContent) : NaN;
+    return isFinite(v) ? v : 0;
+  };
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!PART_SET.has(it.getAttribute('class'))) continue;
+    let props = null;
+    for (let c = it.firstElementChild; c; c = c.nextElementSibling)
+      if (c.tagName === 'Properties') { props = c; break; }
+    if (!props) continue;
+    const P = Object.create(null);
+    for (let c = props.firstElementChild; c; c = c.nextElementSibling) {
+      const nm = c.getAttribute('name');
+      if (nm && !(nm in P)) P[nm] = c;
+    }
+    const cf = P.CFrame || P.InitialCoordinateFrame || P.CoordinateFrame;
+    const sz = P.size || P.InitialSize || P.Size;
+    if (!cf || !sz) continue;
+    const x = num(cf,'X'), y = num(cf,'Y'), z = num(cf,'Z');
+    const w = num(sz,'X'), h = num(sz,'Y'), d = num(sz,'Z');
+    if (w <= 0 || h <= 0 || d <= 0) continue;
+    let trv = 0;
+    if (P.Transparency) { const v = parseFloat(P.Transparency.textContent); if (isFinite(v)) trv = v; }
+    const yaw = Math.atan2(-num(cf,'R20'), num(cf,'R00')) * 180 / Math.PI;
+    let ci = -1;
+    if (P.Color3uint8) {
+      const v = parseInt(String(P.Color3uint8.textContent).trim(), 10) & 0xFFFFFF;
+      if (isFinite(v)) {
+        if (!colMap.has(v)) { colMap.set(v, COLS.length); COLS.push(v); }
+        ci = colMap.get(v);
+      }
+    }
+    const r0 = Math.round(x), r1 = Math.round(y), r2 = Math.round(z);
+    const r3 = Math.max(1, Math.round(w)), r4 = Math.max(1, Math.round(h)), r5 = Math.max(1, Math.round(d));
+    const r6 = Math.round(yaw);
+    if (trv >= 0.995) {
+      invis.push(r0,r1,r2,r3,r4,r5,r6,ci,0.02);
+    } else if (trv > 0.02) {
+      trans.push(r0,r1,r2,r3,r4,r5,r6,ci,Math.round((1 - trv) * 1000) / 1000);
+    } else if (Math.max(w, d) < 3 && h < 3) {
+      extra.push(r0,r1,r2,r3,r4,r5,r6,ci);
+    } else {
+      normal.push(r0,r1,r2,r3,r4,r5,r6,ci);
+    }
+  }
+  if (!normal.length && !extra.length && !trans.length)
+    throw new Error('里面没有可显示的零件（可能只是脚本或空模型）');
+  return { p: '导入/' + name.replace(/\.(rbxlx|rbxmx|xml)$/i, ''), sz: size,
+    np: normal.length / 8, nx: extra.length / 8, nt: trans.length / 9, nv: invis.length / 9,
+    d: normal, x: extra, t: trans, v: invis };
+}
+
+/* ---- 二进制 rbx（.rbxl / .rbxm）解析：LZ4 块解压 + 块结构 ---- */
+function lz4Block(src, dstLen){
+  const dst = new Uint8Array(dstLen);
+  let i = 0, o = 0;
+  while (i < src.length){
+    const token = src[i++];
+    let lit = token >>> 4;
+    if (lit === 15){ let b; do { b = src[i++]; lit += b; } while (b === 255); }
+    for (let k = 0; k < lit; k++) dst[o++] = src[i++];
+    if (i >= src.length) break;
+    const offset = src[i] | (src[i+1] << 8); i += 2;
+    let m = token & 15;
+    if (m === 15){ let b; do { b = src[i++]; m += b; } while (b === 255); }
+    m += 4;
+    let from = o - offset;
+    for (let k = 0; k < m; k++) dst[o++] = dst[from + k];
+  }
+  return dst;
+}
+
+function binCursor(u8){
+  let p = 0;
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  return {
+    get eof(){ return p >= u8.length; },
+    get left(){ return u8.length - p; },
+    u8(){ return u8[p++]; },
+    i32(){ const v = dv.getInt32(p, true); p += 4; return v; },
+    u32(){ const v = dv.getUint32(p, true); p += 4; return v; },
+    f32(){ const v = dv.getFloat32(p, true); p += 4; return v; },
+    str(){ const n = this.i32(); const s = new TextDecoder('utf-8').decode(u8.subarray(p, p+n)); p += n; return s; },
+    skip(n){ p += n; },
+    toEnd(){ return u8.subarray(p); }
+  };
+}
+
+/* 同一个块里 CFrame 的三种常见排布，挑能整块对齐且旋转矩阵归一的那种 */
+function decodeCFrames(d, n){
+  const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  const unit = (a, o) => {
+    for (let r = 0; r < 3; r++){
+      const x = dv.getFloat32(o + r*12, true), y = dv.getFloat32(o + r*12 + 4, true), z = dv.getFloat32(o + r*12 + 8, true);
+      const len = Math.sqrt(x*x + y*y + z*z);
+      if (!(Math.abs(len - 1) < 0.02)) return false;
+    }
+    return true;
+  };
+  const read48 = (o, out) => {
+    out.push(dv.getFloat32(o,true), dv.getFloat32(o+4,true), dv.getFloat32(o+8,true),
+             dv.getFloat32(o+12,true), dv.getFloat32(o+16,true), dv.getFloat32(o+20,true),
+             dv.getFloat32(o+24,true), dv.getFloat32(o+28,true), dv.getFloat32(o+32,true),
+             dv.getFloat32(o+36,true), dv.getFloat32(o+40,true), dv.getFloat32(o+44,true));
+  };
+  const tries = [
+    /* A：1 字节标志 + 位置 12（标志非 0 时再跟 36 字节旋转） */
+    () => {
+      const out = []; let o = 0, ok = 0, bad = 0;
+      while (o < d.length){
+        if (o + 13 > d.length) return null;
+        const flag = d[o]; o += 1;
+        if (flag){
+          if (o + 48 > d.length) return null;
+          if (!unit(d, o + 12)) bad++; else ok++;
+          read48(o, out); o += 48;
+        } else {
+          out.push(dv.getFloat32(o,true), dv.getFloat32(o+4,true), dv.getFloat32(o+8,true),
+                   1,0,0, 0,1,0, 0,0,1);
+          o += 12; ok++;
+        }
+      }
+      return { out, ok, bad, exact: o === d.length };
+    },
+    /* B：直接 48 字节（位置 3 + 旋转 9） */
+    () => {
+      const out = []; let o = 0, ok = 0, bad = 0;
+      if (d.length % 48) return null;
+      while (o < d.length){ if (!unit(d, o + 12)) bad++; else ok++; read48(o, out); o += 48; }
+      return { out, ok, bad, exact: true };
+    },
+    /* C：1 字节填充 + 48 字节 */
+    () => {
+      const out = []; let o = 1, ok = 0, bad = 0;
+      if ((d.length - 1) % 48) return null;
+      while (o < d.length){ if (!unit(d, o + 12)) bad++; else ok++; read48(o, out); o += 48; }
+      return { out, ok, bad, exact: true };
+    }
+  ];
+  let best = null;
+  for (const t of tries){
+    const r = t();
+    if (!r || !r.exact || r.bad) continue;
+    if (r.ok / Math.max(1, n) < 0.9) continue;
+    if (!best || r.ok > best.ok) best = r;
+  }
+  if (!best) throw new Error('这个二进制文件的几何编码认不出（多半是第三方转换器生成的），请用 Roblox Studio 另存为 .rbxlx 再导入');
+  return best.out;
+}
+
+function parseRbxlBinary(u8, name, size){
+  const sig = String.fromCharCode(u8[0],u8[1],u8[2],u8[3],u8[4],u8[5],u8[6],u8[7]);
+  if (sig !== '<roblox!') throw new Error('不是 Roblox 二进制文件');
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let p = 8 + 6 + 2 + 4 + 4 + 8;
+  const classes = new Map();     /* cid -> {name, ids} */
+  const geo = new Map();         /* referent -> {cf, sz, col, tr} */
+  while (p + 16 <= u8.length){
+    const nm = String.fromCharCode(u8[p],u8[p+1],u8[p+2],u8[p+3]);
+    const cl = dv.getUint32(p+4, true), ul = dv.getUint32(p+8, true);
+    p += 16;
+    const len = cl ? cl : ul;
+    if (!len || p + len > u8.length) break;
+    let d = u8.subarray(p, p + len); p += len;
+    if (cl) d = lz4Block(d, ul);
+    if (nm.slice(0,3) === 'END') break;
+    if (nm !== 'INST' && nm !== 'PROP') continue;
+    const c = binCursor(d);
+    if (nm === 'INST'){
+      const cid = c.i32(), cname = c.str(), fmt = c.u8(), n = c.i32();
+      const ids = new Array(n);
+      for (let k = 0; k < n; k++) ids[k] = c.i32();
+      classes.set(cid, { name: cname, ids });
+    } else {
+      const cid = c.i32(), pname = c.str(), type = c.u8();
+      const cls = classes.get(cid);
+      if (!cls) continue;
+      const ids = cls.ids;
+      if (type === 0x10){
+        const vals = decodeCFrames(c.toEnd(), ids.length);
+        if (vals) for (let k = 0; k < ids.length; k++){
+          const o = (geo.get(ids[k]) || { });
+          o.cf = vals.slice(k*12, k*12 + 12);
+          geo.set(ids[k], o);
+        }
+      } else if (type === 0x0E){
+        if (c.left < ids.length * 12) continue;
+        for (let k = 0; k < ids.length; k++){
+          const o = geo.get(ids[k]) || {};
+          o.sz = [c.f32(), c.f32(), c.f32()];
+          geo.set(ids[k], o);
+        }
+      } else if (type === 0x04){
+        if (c.left < ids.length * 4) continue;
+        for (let k = 0; k < ids.length; k++){
+          const o = geo.get(ids[k]) || {};
+          o.tr = c.f32();
+          geo.set(ids[k], o);
+        }
+      } else if (type === 0x1A){
+        if (c.left < ids.length * 3) continue;
+        for (let k = 0; k < ids.length; k++){
+          const o = geo.get(ids[k]) || {};
+          o.col = (c.u8() << 16) | (c.u8() << 8) | c.u8();
+          geo.set(ids[k], o);
+        }
+      }
+    }
+  }
+  const normal = [], extra = [], trans = [], invis = [];
+  const colMap = new Map();
+  for (let i = 0; i < COLS.length; i++) colMap.set(COLS[i], i);
+  for (const [ref, g] of geo){
+    if (!g.cf || !g.sz) continue;
+    const [x, y, z] = g.cf, R = g.cf.slice(3);
+    const [w, h, d] = g.sz;
+    if (!(w > 0 && h > 0 && d > 0)) continue;
+    let trv = g.tr === undefined ? 0 : g.tr;
+    if (!isFinite(trv)) trv = 0;
+    const yaw = Math.atan2(-R[6], R[0]) * 180 / Math.PI;
+    let ci = -1;
+    if (g.col !== undefined){
+      if (!colMap.has(g.col)) { colMap.set(g.col, COLS.length); COLS.push(g.col); }
+      ci = colMap.get(g.col);
+    }
+    const r0 = Math.round(x), r1 = Math.round(y), r2 = Math.round(z);
+    const r3 = Math.max(1, Math.round(w)), r4 = Math.max(1, Math.round(h)), r5 = Math.max(1, Math.round(d));
+    const r6 = Math.round(yaw);
+    if (trv >= 0.995) invis.push(r0,r1,r2,r3,r4,r5,r6,ci,0.02);
+    else if (trv > 0.02) trans.push(r0,r1,r2,r3,r4,r5,r6,ci,Math.round((1-trv)*1000)/1000);
+    else if (Math.max(w, d) < 3 && h < 3) extra.push(r0,r1,r2,r3,r4,r5,r6,ci);
+    else normal.push(r0,r1,r2,r3,r4,r5,r6,ci);
+  }
+  if (!normal.length && !extra.length && !trans.length)
+    throw new Error('这个文件里没有可显示的零件（可能只是脚本或空模型）');
+  return { p: '导入/' + name.replace(/\.(rbxlx|rbxmx|rbxl|rbxm|rbx|xml)$/i, ''), sz: size,
+    np: normal.length / 8, nx: extra.length / 8, nt: trans.length / 9, nv: invis.length / 9,
+    d: normal, x: extra, t: trans, v: invis };
+}
+
+impBtn.addEventListener('click', () => impInput.click());
+impInput.addEventListener('change', async () => {
+  const files = [...impInput.files];
+  impInput.value = '';
+  if (!files.length) return;
+  busy('正在解析 RBXLX…（文件大时要等几秒）');
+  await new Promise(r => setTimeout(r, 40));
+  let lastIdx = -1, okCount = 0;
+  for (const file of files) {
+    try {
+      const t0 = performance.now();
+      const buf = await readBuffer(file);
+      const head = new Uint8Array(buf, 0, Math.min(8, buf.byteLength));
+      const isBin = head.length === 8 && String.fromCharCode.apply(null, head) === '<roblox!';
+      const rec = isBin
+        ? parseRbxlBinary(new Uint8Array(buf), file.name, file.size)
+        : parseRbxlx(await readText(file), file.name, file.size);
+      DATA.f.push(rec);
+      lastIdx = DATA.f.length - 1; okCount++;
+      toast('已导入 ' + file.name + '：' + (rec.np + rec.nx + rec.nt + rec.nv) + ' 个零件，用时 ' +
+        Math.round(performance.now() - t0) + ' ms');
+    } catch (e) {
+      toast('导入失败：' + file.name + ' — ' + (e && e.message ? e.message : e));
+    }
+  }
+  busy('');
+  if (okCount) {
+    renderList();
+    loadFile(lastIdx);
+    toast('导入完成，共 ' + okCount + ' 个文件，已加载最后一个');
+  }
 });
 
 /* ---------------- WebGL ---------------- */
@@ -546,7 +873,7 @@ const EMPTY_ONE = new Float32Array(12);
 
 function loadFile(i){
   const f = DATA.f[i];
-  if (!f || !f.np) return;
+  if (!f) return;
   const box = document.getElementById('load');
   box.classList.add('on');
   setTimeout(() => {
@@ -592,7 +919,7 @@ function resize(){
   dirty = true;
 }
 window.addEventListener('resize', () => { resize();
-  RAILW = Math.min(Math.round(window.innerWidth*0.40), 168); if (RAILW<108) RAILW=108;
+  RAILW = Math.min(Math.round(window.innerWidth*0.40), 220); if (RAILW<108) RAILW=108;
   document.documentElement.style.setProperty('--railw', RAILW+'px');
 });
 resize();
@@ -649,7 +976,7 @@ document.getElementById('toggleList').addEventListener('click', () => {
   document.getElementById('toggleList').classList.toggle('closed', railEl.classList.contains('hide'));
   const hidden = railEl.classList.contains('hide');
   document.documentElement.style.setProperty('--railw', hidden ? '0px' : RAILW + 'px');
-  setTimeout(resize, 240);
+  setTimeout(() => { resize(); if (cur >= 0) { fitCamera(); dirty = true; } }, 240);
 });
 
 initGL();
