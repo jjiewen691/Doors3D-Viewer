@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>Doors 3D 场景查看器</title>
+<style>
+:root{
+  --bg:#0b0d11; --panel:#12161d; --line:#232a38; --txt:#e8ecf4; --dim:#828c9e;
+  --acc:#7c5cff; --warn:#ff4d5e;
+  --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Segoe UI",Roboto,sans-serif}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+/* 顶部信息 */
+#hud{position:fixed;left:12px;top:calc(var(--safe-t) + 10px);right:calc(var(--railw,150px) + 18px);
+  pointer-events:none;z-index:5}
+#hud b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  text-shadow:0 1px 6px #000}
+#hud span{display:block;font-size:11px;color:var(--dim);margin-top:3px;text-shadow:0 1px 6px #000}
+
+/* 空状态 */
+#empty{position:fixed;left:0;right:var(--railw,150px);top:0;bottom:0;display:flex;align-items:center;
+  justify-content:center;pointer-events:none;z-index:4}
+#empty .box{border:1.5px dashed #343d52;border-radius:18px;padding:26px 22px;text-align:center;
+  color:#5d6678;font-size:13px;line-height:1.9;max-width:240px}
+#empty .box b{display:block;color:#8e97ab;font-size:14px;margin-bottom:4px}
+#empty.off{display:none}
+
+/* 右侧文件栏 */
+#rail{position:fixed;right:0;top:0;bottom:0;width:var(--railw,150px);background:rgba(15,18,24,.94);
+  border-left:1px solid var(--line);z-index:6;display:flex;flex-direction:column;
+  padding-top:calc(var(--safe-t) + 8px);padding-bottom:calc(var(--safe-b) + 8px);
+  backdrop-filter:blur(6px);transition:transform .22s ease}
+#rail.hide{transform:translateX(100%)}
+#rail h2{margin:0 10px 8px;font-size:11px;color:var(--dim);font-weight:500;letter-spacing:1px}
+#rlist{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 8px}
+.it{padding:9px 8px;border-radius:9px;background:#171c26;border:1px solid #1f2735;margin-bottom:6px;
+  font-size:11.5px;line-height:1.35;color:#c7cfdd;word-break:break-all;touch-action:none}
+.it.act{border-color:var(--acc);background:#1d1b33;color:#cfc6ff}
+.it small{display:block;color:#616b7e;font-size:10px;margin-top:2px}
+.grp{font-size:10px;color:#4e5768;margin:8px 2px 5px;letter-spacing:.5px}
+
+/* 拖拽残影 */
+#ghost{position:fixed;z-index:20;pointer-events:none;padding:7px 10px;border-radius:9px;
+  background:rgba(124,92,255,.95);color:#fff;font-size:12px;max-width:180px;
+  transform:translate(-50%,-50%);box-shadow:0 8px 22px rgba(0,0,0,.5);display:none}
+
+/* 按钮 */
+#btns{position:fixed;right:calc(var(--railw,150px) + 10px);bottom:calc(var(--safe-b) + 12px);
+  display:flex;flex-direction:column;gap:8px;z-index:7}
+#btns button{width:42px;height:42px;border-radius:12px;border:1px solid var(--line);
+  background:rgba(18,22,29,.9);color:var(--txt);font-size:15px}
+#btns button:active{background:#232a38}
+#toggleList{position:fixed;right:calc(var(--railw,150px) + 10px);top:calc(var(--safe-t) + 10px);
+  z-index:7;width:40px;height:36px;border-radius:11px;border:1px solid var(--line);
+  background:rgba(18,22,29,.9);color:var(--txt);font-size:14px}
+#toggleList.closed{right:10px}
+#load{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;display:none;
+  background:rgba(12,15,20,.92);border:1px solid var(--line);border-radius:12px;padding:14px 20px;
+  font-size:13px;color:#c9d2e2}
+#load.on{display:block}
+#toast{position:fixed;left:50%;bottom:calc(var(--safe-b) + 74px);transform:translateX(-50%);z-index:35;
+  max-width:86vw;padding:10px 14px;border-radius:12px;background:rgba(255,157,63,.16);
+  border:1px solid rgba(255,157,63,.55);color:#ffc98a;font-size:12px;line-height:1.45;
+  opacity:0;transition:opacity .25s;pointer-events:none;text-align:center}
+#toast.on{opacity:1}
+
+/* 进入时的画质选择 */
+#choice{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 30%,rgba(124,92,255,.18),rgba(6,8,12,.94) 70%);
+  padding:24px;backdrop-filter:blur(3px)}
+#choice.on{display:flex}
+#choice .card{width:100%;max-width:360px;background:#11151d;border:1px solid #2a3346;border-radius:18px;
+  padding:20px 16px 16px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#choice h1{margin:0 0 6px;font-size:17px;color:#eef1f8;font-weight:600}
+#choice p{margin:0 0 14px;font-size:12px;color:#7d8799;line-height:1.5}
+#choice .opt{display:block;width:100%;text-align:left;margin-bottom:10px;padding:13px 14px;border-radius:12px;
+  border:1px solid #2a3346;background:#161c26;color:#dfe6f2}
+#choice .opt b{display:block;font-size:14.5px;margin-bottom:4px;color:#fff}
+#choice .opt span{font-size:11.5px;color:#8b95a8;line-height:1.45}
+#choice .opt.hi{border-color:#7c5cff;background:linear-gradient(180deg,#1d1b33,#161c26)}
+#choice .opt.hi b{color:#cfc6ff}
+#choice .opt:active{transform:scale(.985)}
+#choice .opt.ultra{border-color:#ff9d3f;background:linear-gradient(180deg,#2a1d12,#161c26)}
+#choice .opt.ultra b{color:#ffb968}
+#choice .opt .warn{display:block;margin-top:6px;color:#ff8f5e;font-size:11px}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="empty"><div class="box"><b>这里是空的</b>把右侧文件栏里的场景<br>拖到这里（或直接点一下）<br>就能看它的 3D 布局</div></div>
+
+<div id="hud"><b id="fname">选择一个场景</b><span id="fstat">单指旋转 · 双指缩放/平移</span></div>
+
+<button id="toggleList">☰</button>
+
+<div id="rail">
+  <h2>场景文件</h2>
+  <div id="rlist"></div>
+</div>
+
+<div id="btns">
+  <button id="reset" title="复位视角">⟲</button>
+  <button id="top" title="俯视">▣</button>
+  <button id="qa" title="切换画质">标</button>
+</div>
+
+<div id="choice"><div class="card">
+  <h1>选择显示版本</h1>
+  <p>进来看房间布局用哪个？选完也能随时在右下角「画质」切换。</p>
+  <button class="opt" data-q="std"><b>普通版本</b><span>流畅省电：只画墙、地板、大件道具，老手机不容易卡。</span></button>
+  <button class="opt hi" data-q="hi"><b>高级版本（更清楚）</b><span>把栏杆、管线、小道具这些细节也补上，材质更接近原色、光影更足，看得更细。</span></button>
+  <button class="opt ultra" data-q="ultra"><b>极高版本（全部拉满）</b><span>原文件里几乎所有零件都放上去（含玻璃等半透明件按真实透明度混合），渲染分辨率拉到屏幕原生像素。</span>
+    <span class="warn">注意：这一档会让手机持续满负荷渲染，耗电极快、机身明显发热，建议插着电再看。</span></button>
+</div></div>
+
+<div id="ghost"></div>
+<div id="load">正在加载场景…</div>
+<div id="toast"></div>
+
+<script>
+const DATA = __DATA3D__;
+let Q = '';   /* 画质：std = 普通版本，hi = 高级版本 */
+try { Q = localStorage.getItem('doors3dq') || ''; } catch(e) { Q = ''; }
+const COLS = DATA.col;
+
+/* ---------------- 数据 ---------------- */
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const railEl = document.getElementById('rail');
+let RAILW = Math.min(Math.round(window.innerWidth * 0.40), 168);
+if (RAILW < 108) RAILW = 108;
+document.documentElement.style.setProperty('--railw', RAILW + 'px');
+
+/* ---------------- 文件列表 ---------------- */
+const rlist = document.getElementById('rlist');
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmtMB(b){ return (b/1048576).toFixed(1)+' MB'; }
+(function buildList(){
+  const groups = new Map();
+  DATA.f.forEach((f, i) => {
+    const dir = f.p.includes('/') ? f.p.split('/')[0] : '根目录';
+    if (!groups.has(dir)) groups.set(dir, []);
+    groups.get(dir).push([f, i]);
+  });
+  let html = '';
+  for (const [dir, arr] of groups) {
+    html += '<div class="grp">' + esc(dir) + '</div>';
+    for (const [f, i] of arr) {
+      const nm = f.p.split('/').pop().replace(/\.(rbxlx|rbxmx)$/i, '');
+      html += '<div class="it" data-i="' + i + '">' + esc(nm) + '<small>' + f.np + ' 个零件</small></div>';
+    }
+  }
+  rlist.innerHTML = html;
+})();
+
+let dragging = null, dragStart = null, ghost = document.getElementById('ghost');
+
+/* ---------------- 画质选择 ---------------- */
+const choiceEl = document.getElementById('choice');
+let toastTimer = 0;
+function toast(msg){
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 2600);
+}
+const qaBtn = document.getElementById('qa');
+function paintQa(){
+  qaBtn.textContent = Q === 'ultra' ? '极' : (Q === 'hi' ? '高' : '标');
+  qaBtn.style.color = Q === 'ultra' ? '#ffb968' : (Q === 'hi' ? '#cfc6ff' : '');
+  qaBtn.style.borderColor = Q === 'ultra' ? '#ff9d3f' : '';
+}
+function applyQuality(q, reload){
+  Q = q;
+  try { localStorage.setItem('doors3dq', q); } catch(e) {}
+  paintQa();
+  choiceEl.classList.remove('on');
+  resize();
+  if (reload && cur >= 0) loadFile(cur);
+  dirty = true;
+}
+choiceEl.querySelectorAll('.opt').forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.q === 'ultra') toast('极高画质已开启：渲染拉满，耗电极快、机身会发热');
+  applyQuality(b.dataset.q, true);
+}));
+qaBtn.addEventListener('click', () => {
+  const next = Q === 'std' ? 'hi' : (Q === 'hi' ? 'ultra' : 'std');
+  if (next === 'ultra' && !localStorage.getItem('doors3d_ultra_warned')) {
+    try { localStorage.setItem('doors3d_ultra_warned', '1'); } catch(e) {}
+    toast('极高画质：渲染拉满，耗电极快、机身会发热');
+  }
+  applyQuality(next, true);
+});
+
+const deepLink = /#(n|f)=/.test(location.hash);
+if (!Q) { if (deepLink) { Q = 'std'; } else { choiceEl.classList.add('on'); } }
+paintQa();
+
+rlist.addEventListener('pointerdown', e => {
+  const it = e.target.closest('.it'); if (!it) return;
+  dragStart = {x:e.clientX, y:e.clientY, i:+it.dataset.i, el:it, moved:false};
+});
+window.addEventListener('pointermove', e => {
+  if (!dragStart) return;
+  const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y;
+  if (!dragStart.moved && Math.hypot(dx, dy) > 7) {
+    dragStart.moved = true;
+    ghost.textContent = dragStart.el.textContent.replace(/\d+ 个零件/, '').trim();
+    ghost.style.display = 'block';
+  }
+  if (dragStart.moved) {
+    ghost.style.left = e.clientX + 'px';
+    ghost.style.top = e.clientY + 'px';
+  }
+});
+window.addEventListener('pointerup', e => {
+  if (!dragStart) return;
+  const st = dragStart; dragStart = null;
+  ghost.style.display = 'none';
+  const onCanvas = e.clientX < window.innerWidth - (railEl.classList.contains('hide') ? 0 : RAILW);
+  if (st.moved) { if (onCanvas) loadFile(st.i); }
+  else loadFile(st.i);
+});
+
+/* ---------------- WebGL ---------------- */
+const cv = document.getElementById('gl');
+const gl = cv.getContext('webgl2', {antialias:true, powerPreference:'high-performance'});
+if (!gl) {
+  document.getElementById('empty').innerHTML = '<div class="box"><b>浏览器不支持 WebGL2</b>换 Chrome / Edge 新版本，或在设置里打开硬件加速</div>';
+}
+
+const VS = `#version 300 es
+in vec3 aPos; in vec3 aNormal;
+in vec3 iPos; in vec3 iSize; in vec2 iYaw; in vec3 iColor; in float iAlpha;
+uniform mat4 uVP;
+out vec3 vC; out vec3 vN; out float vA;
+void main(){
+  vec3 p = aPos * iSize;
+  float c = iYaw.x, s = iYaw.y;
+  vec3 r = vec3(p.x*c + p.z*s, p.y, -p.x*s + p.z*c);
+  vec3 n = vec3(aNormal.x*c + aNormal.z*s, aNormal.y, -aNormal.x*s + aNormal.z*c);
+  vC = iColor; vN = n; vA = iAlpha;
+  gl_Position = uVP * vec4(iPos + r, 1.0);
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec3 vC; in vec3 vN; in float vA;
+uniform float uHi;
+uniform float uOpaque;
+uniform float uAlphaScale;
+out vec4 o;
+void main(){
+  vec3 n = normalize(vN);
+  vec3 L = normalize(vec3(0.42, 0.86, 0.34));
+  float d = max(dot(n, L), 0.0);
+  if (uHi > 0.5) {
+    // 高级：双光源 + 高光 + 更接近原始色彩的材质
+    vec3 L2 = normalize(vec3(-0.55, 0.34, -0.45));
+    float d2 = max(dot(n, L2), 0.0) * 0.32;
+    vec3 H = normalize(L + vec3(0.0, 0.35, 0.9));
+    float sp = pow(max(dot(n, H), 0.0), 22.0) * 0.16;
+    vec3 c = vC * (0.36 + 0.92 * d + d2) + vec3(sp);
+    o = vec4(pow(c, vec3(1.02)), mix(vA, 1.0, uOpaque) * uAlphaScale);
+  } else {
+    vec3 c = vC * (0.40 + 0.72 * d);
+    o = vec4(pow(c, vec3(1.06)), mix(vA, 1.0, uOpaque) * uAlphaScale);
+  }
+}`;
+function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); return s; }
+let prog = null, vao = null, vaoX = null, vaoT = null, vaoV = null;
+let instBuf = null, instBufX = null, instBufT = null, instBufV = null;
+let instCount = 0, instCountX = 0, instCountT = 0, instCountV = 0, alphaLoc = -1;
+let uVP = null, uHI = null, uOpaque = null, uAlphaScale = null;
+/* Q 定义在脚本最前面（画质：std / hi） */
+
+function initGL(){
+  if (!gl) return;
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(prog));
+
+  // 单位立方体（12 个三角面）
+  const P = [
+    [-.5,-.5,-.5],[.5,-.5,-.5],[.5,.5,-.5],[-.5,.5,-.5],
+    [-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]
+  ];
+  const N = [[0,0,-1],[0,0,1],[-1,0,0],[1,0,0],[0,-1,0],[0,1,0]];
+  const F = [
+    [0,1,2,0,2,3],   // -z
+    [5,4,7,5,7,6],   // +z
+    [4,0,3,4,3,7],   // -x
+    [1,5,6,1,6,2],   // +x
+    [3,2,6,3,6,7],   // +y
+    [4,5,1,4,1,0]    // -y
+  ];
+  const pos = [], nor = [];
+  F.forEach((f, fi) => {
+    const nv = N[fi];
+    for (const vi of f) { pos.push(...P[vi]); nor.push(...nv); }
+  });
+
+  const cubePos = new Float32Array(pos), cubeNor = new Float32Array(nor);
+  const STRIDE = 11 * 4, STRIDE_T = 12 * 4;
+  function makeVao(ibuf, withAlpha){
+    const v = gl.createVertexArray();
+    gl.bindVertexArray(v);
+    const b1 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b1);
+    gl.bufferData(gl.ARRAY_BUFFER, cubePos, gl.STATIC_DRAW);
+    const l1 = gl.getAttribLocation(prog, 'aPos'); gl.enableVertexAttribArray(l1);
+    gl.vertexAttribPointer(l1, 3, gl.FLOAT, false, 0, 0);
+
+    const b2 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b2);
+    gl.bufferData(gl.ARRAY_BUFFER, cubeNor, gl.STATIC_DRAW);
+    const l2 = gl.getAttribLocation(prog, 'aNormal'); gl.enableVertexAttribArray(l2);
+    gl.vertexAttribPointer(l2, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, ibuf);
+    const stride = withAlpha ? STRIDE_T : STRIDE;
+    const setI = (name, n, off) => {
+      const l = gl.getAttribLocation(prog, name);
+      gl.enableVertexAttribArray(l);
+      gl.vertexAttribPointer(l, n, gl.FLOAT, false, stride, off);
+      gl.vertexAttribDivisor(l, 1);
+    };
+    setI('iPos', 3, 0); setI('iSize', 3, 12); setI('iYaw', 2, 24); setI('iColor', 3, 32);
+    if (withAlpha) setI('iAlpha', 1, 44);
+    gl.bindVertexArray(null);
+    return v;
+  }
+  instBuf = gl.createBuffer();
+  instBufX = gl.createBuffer();
+  instBufT = gl.createBuffer();
+  instBufV = gl.createBuffer();
+  vao = makeVao(instBuf, false);
+  vaoX = makeVao(instBufX, false);
+  vaoT = makeVao(instBufT, true);
+  vaoV = makeVao(instBufV, true);
+  alphaLoc = gl.getAttribLocation(prog, 'iAlpha');
+  if (alphaLoc >= 0) gl.vertexAttrib1f(alphaLoc, 1.0);
+  uVP = gl.getUniformLocation(prog, 'uVP');
+  uHI = gl.getUniformLocation(prog, 'uHi');
+  uOpaque = gl.getUniformLocation(prog, 'uOpaque');
+  uAlphaScale = gl.getUniformLocation(prog, 'uAlphaScale');
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0.043, 0.051, 0.067, 1);
+}
+
+/* ---------------- 相机 ---------------- */
+const cam = { tx:0, ty:0, tz:0, yaw:0.8, pitch:-0.42, dist:200, fov:52 };
+function mat4(){ return new Float32Array(16); }
+function mul(a, b){ const o = mat4();
+  for (let i=0;i<4;i++) for (let j=0;j<4;j++){ let s=0;
+    for (let k=0;k<4;k++) s += a[k*4+j]*b[i*4+k]; o[i*4+j]=s; }
+  return o; }
+function perspective(fovyDeg, aspect, near, far){
+  const f = 1/Math.tan(fovyDeg * Math.PI / 360), o = mat4();
+  o[0]=f/aspect; o[5]=f; o[10]=(far+near)/(near-far); o[11]=-1; o[14]=2*far*near/(near-far);
+  return o;
+}
+function lookAt(eye, center, up){
+  const z = norm(sub(eye, center)), x = norm(cross(up, z)), y = cross(z, x), o = mat4();
+  o[0]=x[0]; o[1]=y[0]; o[2]=z[0];
+  o[4]=x[1]; o[5]=y[1]; o[6]=z[1];
+  o[8]=x[2]; o[9]=y[2]; o[10]=z[2];
+  o[12]=-dot(x,eye); o[13]=-dot(y,eye); o[14]=-dot(z,eye); o[15]=1;
+  return o;
+}
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function norm(v){ const l=Math.hypot(v[0],v[1],v[2])||1; return [v[0]/l,v[1]/l,v[2]/l]; }
+
+let dirty = true;
+function render(){
+  if (!gl || !instCount) { gl && gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT); dirty=false; return; }
+  const dpr = Math.min(window.devicePixelRatio || 1, 4);
+  const h = cv.height;
+  const w = Math.max(60, cv.width - railPx() * dpr);
+  gl.viewport(0, 0, w, h);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const eye = [
+    cam.tx + cam.dist * cp * Math.sin(cam.yaw),
+    cam.ty - cam.dist * sp,
+    cam.tz + cam.dist * cp * Math.cos(cam.yaw)
+  ];
+  const view = lookAt(eye, [cam.tx, cam.ty, cam.tz], [0,1,0]);
+  const proj = perspective(cam.fov, w/h, Math.max(0.6, cam.dist*0.002), cam.dist*14 + 20000);
+  const VP = mul(proj, view);
+
+  gl.useProgram(prog);
+  gl.uniformMatrix4fv(uVP, false, VP);
+  if (uHI) gl.uniform1f(uHI, Q === 'std' ? 0.0 : 1.0);
+  if (uOpaque) gl.uniform1f(uOpaque, Q === 'ultra' ? 0.0 : 1.0);
+  if (uAlphaScale) gl.uniform1f(uAlphaScale, Q === 'ultra' ? 1.0 : 1.0);
+
+  gl.disable(gl.BLEND);
+  gl.depthMask(true);
+  gl.bindVertexArray(vao);
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, instCount);
+  if (Q !== 'std') {
+    if (instCountX) {
+      gl.bindVertexArray(vaoX);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, instCountX);
+    }
+    if (instCountT) {
+      if (Q === 'ultra') {            /* 极高：玻璃等半透明件按真实透明度混合 */
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+      }
+      gl.bindVertexArray(vaoT);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, instCountT);
+      if (Q === 'ultra') { gl.depthMask(true); gl.disable(gl.BLEND); }
+    }
+    if (Q === 'ultra' && instCountV) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.bindVertexArray(vaoV);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, instCountV);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+  }
+  gl.bindVertexArray(null);
+  dirty = false;
+}
+
+let raf = 0;
+function loop(){ if (dirty) render(); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+
+/* 可视宽度（右侧文件栏不遮住画面） */
+function railPx(){ return railEl.classList.contains('hide') ? 0 : RAILW; }
+
+/* 取景：默认看最密的那一块（有些文件把很多房间堆在一起，全量取景会糊成一片） */
+function fitCamera(){
+  const n = instPos.length / 3;
+  if (!n) return;
+  let minx=1e9,maxx=-1e9,minz=1e9,maxz=-1e9;
+  for (let i=0;i<instPos.length;i+=3){
+    const x=instPos[i], z=instPos[i+2];
+    if(x<minx)minx=x; if(x>maxx)maxx=x; if(z<minz)minz=z; if(z>maxz)maxz=z;
+  }
+  const spx=Math.max(20,maxx-minx), spz=Math.max(20,maxz-minz);
+  let x0=minx,x1=maxx,z0=minz,z1=maxz;
+  if (spx>1200 || spz>1200){
+    const G=32, hist=new Int32Array(G*G);
+    const ix=p=>Math.min(G-1,Math.floor((p-minx)/spx*G));
+    const iz=p=>Math.min(G-1,Math.floor((p-minz)/spz*G));
+    for (let i=0;i<instPos.length;i+=3) hist[iz(instPos[i+2])*G+ix(instPos[i])]++;
+    let bi=0,bv=-1;
+    for (let i=0;i<hist.length;i++) if(hist[i]>bv){bv=hist[i];bi=i;}
+    const cx=bi%G, cz=(bi/G)|0, need=Math.max(24, n*0.55);
+    for (let r=1;r<=12;r++){
+      let c=0, ax0=1e9,ax1=-1e9,az0=1e9,az1=-1e9;
+      for (let i=0;i<instPos.length;i+=3){
+        const a=ix(instPos[i]), b=iz(instPos[i+2]);
+        if (Math.abs(a-cx)<=r && Math.abs(b-cz)<=r){
+          c++; const X=instPos[i], Z=instPos[i+2];
+          if(X<ax0)ax0=X; if(X>ax1)ax1=X; if(Z<az0)az0=Z; if(Z>az1)az1=Z;
+        }
+      }
+      if (c>=need || r===12){ x0=ax0;x1=ax1;z0=az0;z1=az1; break; }
+    }
+  }
+  // 高度范围取这一块里的零件
+  let y0=1e9,y1=-1e9;
+  for (let i=0;i<instPos.length;i+=3){
+    const x=instPos[i], z=instPos[i+2];
+    if (x>=x0&&x<=x1&&z>=z0&&z<=z1){ const y=instPos[i+1]; if(y<y0)y0=y; if(y>y1)y1=y; }
+  }
+  if (y0>y1){ y0=0;y1=0; }
+
+  cam.tx=(x0+x1)/2; cam.ty=(y0+y1)/2; cam.tz=(z0+z1)/2;
+  const spanX=Math.max(24,x1-x0), spanZ=Math.max(24,z1-z0), spanY=Math.max(6,y1-y0);
+  cam.yaw=0.85; cam.pitch=-0.55;
+  const c=Math.abs(Math.cos(cam.yaw)), s=Math.abs(Math.sin(cam.yaw)), sp=Math.abs(Math.sin(cam.pitch)), cp=Math.abs(Math.cos(cam.pitch));
+  const Rh=0.5*(c*spanX + s*spanZ);                 // 水平方向投影半宽
+  const Rv=0.5*(spanY*cp + (c*spanZ + s*spanX)*sp); // 竖直方向投影半高
+  const aspect=Math.max(0.30,(window.innerWidth-railPx())/window.innerHeight);
+  const tf=Math.tan(cam.fov/2*Math.PI/180);
+  cam.dist=Math.max(Rh/(tf*aspect), Rv/tf)*1.30;
+}
+
+/* ---------------- 加载场景 ---------------- */
+let cur = -1, instPos = new Float32Array(0);
+function colorOf(v, hi){
+  let r=100,g=100,b=110;
+  if (v !== undefined) { r = v>>16&255; g = v>>8&255; b = v&255; }
+  if (hi) {
+    r = Math.min(255, Math.pow(r/255, 0.94)*255*1.16);
+    g = Math.min(255, Math.pow(g/255, 0.94)*255*1.16);
+    b = Math.min(255, Math.pow(b/255, 0.94)*255*1.16);
+  } else {
+    r = Math.min(255, 40 + r*0.86); g = Math.min(255, 40 + g*0.86); b = Math.min(255, 40 + b*0.86);
+  }
+  return [r/255, g/255, b/255];
+}
+
+/* 8 元组 -> 11 float/实例（不透明件） */
+function packInst(d, cut, hi){
+  const n = d.length / 8;
+  const arr = new Float32Array(n * 11);
+  for (let k = 0, o = 0, j = 0; k < d.length; k += 8, o += 11, j++) {
+    const x=d[k], y=d[k+1], z=d[k+2], w=d[k+3], h=d[k+4], dd=d[k+5], yaw=d[k+6], ci=d[k+7];
+    const rad = yaw * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
+    const col = colorOf(ci >= 0 ? COLS[ci] : undefined, hi);
+    arr[o]=x; arr[o+1]=y; arr[o+2]=z;
+    arr[o+3]=w; arr[o+4]=h; arr[o+5]=dd;
+    arr[o+6]=c; arr[o+7]=s;
+    arr[o+8]=col[0]; arr[o+9]=col[1]; arr[o+10]=col[2];
+    if (cut) { instPos[j*3]=x; instPos[j*3+1]=y; instPos[j*3+2]=z; }
+  }
+  return arr;
+}
+
+/* 9 元组（末尾带透明度）-> 12 float/实例 */
+function packInstA(d){
+  const n = d.length / 9;
+  const arr = new Float32Array(n * 12);
+  for (let k = 0, o = 0; k < d.length; k += 9, o += 12) {
+    const x=d[k], y=d[k+1], z=d[k+2], w=d[k+3], h=d[k+4], dd=d[k+5], yaw=d[k+6], ci=d[k+7], al=d[k+8];
+    const rad = yaw * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
+    const col = colorOf(ci >= 0 ? COLS[ci] : undefined, true);
+    arr[o]=x; arr[o+1]=y; arr[o+2]=z;
+    arr[o+3]=w; arr[o+4]=h; arr[o+5]=dd;
+    arr[o+6]=c; arr[o+7]=s;
+    arr[o+8]=col[0]; arr[o+9]=col[1]; arr[o+10]=col[2];
+    arr[o+11]=(al === undefined ? 1 : al);
+  }
+  return arr;
+}
+
+const EMPTY_ONE = new Float32Array(12);
+
+function loadFile(i){
+  const f = DATA.f[i];
+  if (!f || !f.np) return;
+  const box = document.getElementById('load');
+  box.classList.add('on');
+  setTimeout(() => {
+    const hi = Q !== 'std', ultra = Q === 'ultra';
+    const d = f.d || [];
+    instPos = new Float32Array(d.length / 8 * 3);
+    const arr = packInst(d, true, hi);
+    const arrX = (hi && f.x && f.x.length) ? packInst(f.x, false, true) : null;
+    const arrT = (hi && f.t && f.t.length) ? packInstA(f.t) : null;
+    const arrV = null;   /* 隐形辅助块只计数，不上屏（上屏会叠成灰雾） */
+    if (gl) {
+      const up = (buf, a) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, a && a.length ? a : EMPTY_ONE, gl.STATIC_DRAW);
+      };
+      up(instBuf, arr);           instCount  = d.length / 8;
+      up(instBufX, arrX);         instCountX = arrX ? arrX.length / 11 : 0;
+      up(instBufT, arrT);         instCountT = arrT ? arrT.length / 12 : 0;
+      up(instBufV, null);         instCountV = 0;
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      fitCamera();
+      dirty = true;
+    }
+    cur = i;
+    document.getElementById('fname').textContent = f.p;
+    let shown = f.np;
+    if (hi) shown += (f.nx || 0) + (f.nt || 0);
+    if (ultra) shown += (f.nv || 0);
+    const qtag = Q === 'ultra' ? '极高画质（拉满）' : (Q === 'hi' ? '高级画质' : '普通画质');
+    document.getElementById('fstat').textContent = shown + ' 个零件 · ' + fmtMB(f.sz) + ' · ' + qtag + ' · 单指旋转 / 双指缩放';
+    document.getElementById('empty').classList.add('off');
+    document.querySelectorAll('.it').forEach(x => x.classList.toggle('act', +x.dataset.i === i));
+    box.classList.remove('on');
+  }, 30);
+}
+
+/* ---------------- 交互 ---------------- */
+function resize(){
+  const cap = Q === 'ultra' ? 4 : (Q === 'hi' ? 2.5 : 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, cap);
+  cv.width = Math.round(window.innerWidth * dpr);
+  cv.height = Math.round(window.innerHeight * dpr);
+  dirty = true;
+}
+window.addEventListener('resize', () => { resize();
+  RAILW = Math.min(Math.round(window.innerWidth*0.40), 168); if (RAILW<108) RAILW=108;
+  document.documentElement.style.setProperty('--railw', RAILW+'px');
+});
+resize();
+
+let pt = new Map(), last = null, pdist = 0;
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  pt.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  last = {x:e.clientX, y:e.clientY};
+  if (pt.size === 2) { const a=[...pt.values()]; pdist = Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y); }
+});
+cv.addEventListener('pointermove', e => {
+  const p = pt.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (pt.size === 1) {
+    cam.yaw -= dx * 0.0075;
+    cam.pitch = Math.max(-1.45, Math.min(0.35, cam.pitch - dy * 0.006));
+    dirty = true;
+  } else if (pt.size >= 2) {
+    const a = [...pt.values()], d = Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y);
+    const mid = {x:(a[0].x+a[1].x)/2, y:(a[0].y+a[1].y)/2};
+    if (pdist > 0) {
+      cam.dist = Math.max(8, cam.dist * (pdist / Math.max(1, d)));
+      if (last) {
+        const k = cam.dist / (window.innerHeight * 1.1);
+        const mdx = mid.x - last.x, mdy = mid.y - last.y;
+        cam.tx -= mdx * k * Math.cos(cam.yaw);
+        cam.tz += mdx * k * Math.sin(cam.yaw);
+        cam.ty += mdy * k;
+        dirty = true;
+      }
+      pdist = d;
+    }
+    last = mid;
+  }
+});
+cv.addEventListener('pointerup', e => { pt.delete(e.pointerId); pdist = 0; if(!pt.size) last=null; });
+cv.addEventListener('pointercancel', e => { pt.delete(e.pointerId); pdist = 0; last=null; });
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  cam.dist = Math.max(8, cam.dist * (e.deltaY > 0 ? 1.1 : 0.9));
+  dirty = true;
+}, {passive:false});
+
+document.getElementById('reset').addEventListener('click', () => {
+  if (cur < 0) return; fitCamera(); dirty = true;
+});
+document.getElementById('top').addEventListener('click', () => {
+  cam.pitch = -1.35; cam.yaw = 0; dirty = true;
+});
+document.getElementById('toggleList').addEventListener('click', () => {
+  railEl.classList.toggle('hide');
+  document.getElementById('toggleList').classList.toggle('closed', railEl.classList.contains('hide'));
+  const hidden = railEl.classList.contains('hide');
+  document.documentElement.style.setProperty('--railw', hidden ? '0px' : RAILW + 'px');
+  setTimeout(resize, 240);
+});
+
+initGL();
+
+/* 深链：页面地址带 #f=序号 或 #n=文件名片段 时自动打开 */
+(function(){
+  const h = decodeURIComponent(location.hash || '');
+  if (!h) return;
+  let idx = -1;
+  if (h.startsWith('#f=')) idx = parseInt(h.slice(3), 10);
+  else if (h.startsWith('#n=')) { const q = h.slice(3).toLowerCase(); const k = DATA.f.findIndex(x => x.p.toLowerCase().includes(q) && x.np); idx = k; }
+  if (idx >= 0 && DATA.f[idx] && DATA.f[idx].np) setTimeout(() => loadFile(idx), 120);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>DoorsFiles 手机查看器</title>
+<style>
+:root{
+  --bg:#0d0f13; --bg2:#141820; --bg3:#1c2230; --line:#252c3b;
+  --txt:#e6eaf2; --dim:#8b95a8; --acc:#7c5cff; --warn:#ff4d5e; --ok:#27c2a0;
+  --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Segoe UI",Roboto,sans-serif;
+  font-size:15px;overscroll-behavior:none}
+body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+header{flex:0 0 auto;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px;background:var(--bg2);
+  border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.5px}
+header h1 small{color:var(--dim);font-weight:400;font-size:11px;margin-left:6px}
+#back{display:none;background:var(--bg3);border:1px solid var(--line);color:var(--txt);
+  border-radius:8px;padding:6px 10px;font-size:13px}
+#back.on{display:inline-block}
+main{flex:1 1 auto;min-height:0;overflow:hidden;position:relative}
+.pane{position:absolute;inset:0;display:none;flex-direction:column;min-height:0}
+.pane.on{display:flex}
+
+/* ---------- 首页 ---------- */
+#search{margin:10px 12px 6px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);
+  background:var(--bg2);color:var(--txt);font-size:14px;outline:none}
+#search::placeholder{color:#5c6578}
+#list{flex:1 1 auto;overflow-y:auto;padding:0 12px calc(12px + var(--safe-b))}
+.grp{margin:14px 0 6px;font-size:12px;color:var(--dim);letter-spacing:1px;
+  position:sticky;top:0;background:var(--bg);padding:6px 0;z-index:2}
+.row{display:flex;align-items:center;gap:10px;padding:11px 12px;background:var(--bg2);
+  border:1px solid var(--line);border-radius:11px;margin-bottom:7px}
+.row:active{background:var(--bg3)}
+.row .ic{width:26px;height:26px;flex:0 0 26px;border-radius:7px;background:#1f2740;display:grid;place-items:center;
+  font-size:11px;color:#9aa8d6;font-weight:600}
+.row .nm{flex:1 1 auto;min-width:0}
+.row .nm b{display:block;font-weight:500;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .nm span{display:block;font-size:11px;color:var(--dim);margin-top:2px}
+.row .go{color:#5c6578;font-size:16px}
+.row.off{opacity:.45}
+
+/* ---------- 详情 ---------- */
+#fhead{padding:8px 12px;border-bottom:1px solid var(--line);background:var(--bg2)}
+#fname{font-size:13.5px;font-weight:600;word-break:break-all;line-height:1.35}
+#fstat{font-size:11px;color:var(--dim);margin-top:3px}
+#tabs{display:flex;gap:6px;padding:8px 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
+#tabs button{flex:1;padding:7px 0;border-radius:8px;border:1px solid var(--line);background:var(--bg);
+  color:var(--dim);font-size:12.5px}
+#tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.vp{flex:1 1 auto;min-height:0;position:relative;display:none}
+.vp.on{display:block}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;left:10px;top:10px;background:rgba(13,15,19,.82);border:1px solid var(--line);
+  border-radius:9px;padding:6px 9px;font-size:11px;color:var(--dim);line-height:1.5;pointer-events:none}
+#picker{position:absolute;right:10px;bottom:calc(10px + var(--safe-b));display:flex;flex-direction:column;gap:6px}
+#picker button{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);
+  background:rgba(20,24,32,.92);color:var(--txt);font-size:16px}
+#sel{position:absolute;left:10px;right:62px;bottom:calc(10px + var(--safe-b));background:rgba(20,24,32,.94);
+  border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:12px;display:none}
+#sel.on{display:block}
+#sel b{color:#b9a8ff;font-weight:600}
+#sel i{color:var(--dim);font-style:normal}
+
+/* 树 */
+#tree{overflow-y:auto;padding:6px 10px calc(14px + var(--safe-b));position:absolute;inset:0}
+.nd{font-size:13px;padding:5px 4px;border-radius:7px;display:flex;gap:6px;align-items:flex-start;line-height:1.4}
+.nd:active{background:var(--bg3)}
+.nd .tw{width:16px;flex:0 0 16px;color:#5c6578;font-size:10px;line-height:1.6;text-align:center}
+.nd .lb{flex:1 1 auto;min-width:0;word-break:break-all}
+.nd .lb em{font-style:normal;color:var(--dim);font-size:11px;margin-left:5px}
+.nd .lb s{text-decoration:none;color:#7c86a0;font-size:11px;display:block;margin-top:1px}
+.c-part{color:#8fd3ff}.c-mod{color:#ffd479}.c-scr{color:#ff8fa3}.c-fld{color:#a7f3d0}.c-gui{color:#c9a7ff}
+.more{font-size:12px;color:var(--acc);padding:5px 8px}
+
+/* 脚本 */
+#slist{position:absolute;inset:0;overflow-y:auto;padding:8px 10px calc(14px + var(--safe-b))}
+.sc{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 11px;margin-bottom:7px}
+.sc b{font-size:13px;font-weight:500;display:block;word-break:break-all}
+.sc span{font-size:11px;color:var(--dim);display:block;margin-top:3px;word-break:break-all}
+.note{margin:10px 2px 4px;font-size:11.5px;color:var(--dim);line-height:1.6}
+.empty{padding:40px 20px;text-align:center;color:var(--dim);font-size:13px;line-height:1.8}
+</style>
+</head>
+<body>
+<header>
+  <button id="back">‹ 返回</button>
+  <h1>DoorsFiles <small>手机查看器</small></h1>
+</header>
+<main>
+  <!-- ===== 视图：文件列表 ===== -->
+  <section class="pane on" id="pHome">
+    <input id="search" placeholder="搜索文件，例如 door 50 / sewers / lobby">
+    <div id="list"></div>
+  </section>
+
+  <!-- ===== 视图：详情 ===== -->
+  <section class="pane" id="pDetail">
+    <div id="fhead"><div id="fname"></div><div id="fstat"></div></div>
+    <div id="tabs">
+      <button data-t="plan" class="on">平面图</button>
+      <button data-t="tree">结构</button>
+      <button data-t="script">脚本</button>
+    </div>
+    <div class="vp on" id="vPlan">
+      <canvas id="cv"></canvas>
+      <div id="hud"></div>
+      <div id="picker">
+        <button id="zin">＋</button>
+        <button id="zout">－</button>
+        <button id="zfit">⤢</button>
+        <button id="zplate" title="显示地板/天花板">▤</button>
+      </div>
+      <div id="sel"></div>
+    </div>
+    <div class="vp" id="vTree"><div id="tree"></div></div>
+    <div class="vp" id="vScript"><div id="slist"></div></div>
+  </section>
+</main>
+
+<script>
+const DATA = __DATA__;
+const CLS = DATA.c, NAMES = DATA.n, COLS = DATA.col;
+
+const $ = (s) => document.querySelector(s);
+const en = document.getElementById('search');
+const listEl = $('#list');
+const state = { fi:-1, tab:'plan', exp:new Set(), view:{x:0,z:0,s:1}, sel:-1, parent:null, parts:null, raf:0, plates:false };
+
+/* ---------- 工具 ---------- */
+const isPart = n => n[5] > 0;
+const clsOf = n => CLS[n[0]];
+const nameOf = n => NAMES[n[1]] || '(未命名)';
+function fmt(b){ if(b>=1048576) return (b/1048576).toFixed(1)+' MB'; if(b>=1024) return (b/1024).toFixed(0)+' KB'; return b+' B'; }
+function colOf(n){
+  const k = n[7];
+  let r = 84, g = 92, b = 108;
+  if (k >= 0 && COLS[k] !== undefined) {
+    const v = COLS[k]; r = v >> 16 & 255; g = v >> 8 & 255; b = v & 255;
+  }
+  // 场景本身很暗，这里抬亮度让轮廓可辨
+  r = Math.min(255, 46 + r * 0.86); g = Math.min(255, 46 + g * 0.86); b = Math.min(255, 46 + b * 0.86);
+  return 'rgb(' + (r | 0) + ',' + (g | 0) + ',' + (b | 0) + ')';
+}
+function clsColor(c){ if(/^(Part|MeshPart|WedgePart|CornerWedgePart|TrussPart|UnionOperation|NegateOperation|Seat|SpawnLocation|VehicleSeat)$/.test(c)) return 'c-part';
+  if(/Script$/.test(c)) return 'c-scr'; if(/^(Module)/.test(c)) return 'c-mod';
+  if(/Gui$/.test(c)||c==='Frame'||c==='ScrollingFrame') return 'c-gui'; if(/^(Model|Folder|Workspace|Configuration|Tool|Accessory)$/.test(c)) return 'c-fld'; return ''; }
+
+/* ---------- 首页 ---------- */
+function renderHome(filter=''){
+  const q = filter.trim().toLowerCase();
+  const groups = new Map();
+  DATA.f.forEach((f, i) => {
+    if (q && !f.p.toLowerCase().includes(q)) return;
+    const dir = f.p.includes('/') ? f.p.split('/')[0] : '根目录';
+    if (!groups.has(dir)) groups.set(dir, []);
+    groups.get(dir).push([f, i]);
+  });
+  let html = '';
+  if (!groups.size) html = '<div class="empty">没有匹配的文件</div>';
+  for (const [dir, arr] of groups) {
+    html += '<div class="grp">' + esc(dir) + ' · ' + arr.length + '</div>';
+    for (const [f, i] of arr) {
+      const ok = (f.x === 'rbxlx' || f.x === 'rbxmx') && f.t;
+      const ext = f.x.toUpperCase();
+      html += '<div class="row' + (ok ? '' : ' off') + '" data-i="' + i + '">'
+        + '<div class="ic">' + ext.slice(0, 3) + '</div>'
+        + '<div class="nm"><b>' + esc(f.p.split('/').pop()) + '</b><span>'
+        + fmt(f.sz) + (ok ? ' · ' + f.np + ' 个零件 · ' + f.ns + ' 个脚本' : (f.t ? '' : ' · 二进制/压缩包，暂不支持预览'))
+        + '</span></div><div class="go">' + (ok ? '›' : '') + '</div></div>';
+    }
+  }
+  listEl.innerHTML = html;
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+listEl.addEventListener('click', e => {
+  const row = e.target.closest('.row'); if (!row) return;
+  const i = +row.dataset.i, f = DATA.f[i];
+  if (!((f.x === 'rbxlx' || f.x === 'rbxmx') && f.t)) { alert('这个文件是二进制格式（.rbxm / .rbxl）或压缩包，浏览器里解析不了，请先用 Roblox Studio 打开另存为 .rbxlx。'); return; }
+  openFile(i);
+});
+en.addEventListener('input', () => renderHome(en.value));
+
+/* ---------- 打开文件 ---------- */
+function openFile(i){
+  state.fi = i; state.sel = -1; state.exp = new Set();
+  const f = DATA.f[i];
+  $('#fname').textContent = f.p;
+  $('#fstat').textContent = fmt(f.sz) + ' · 节点 ' + f.t.length + ' · 零件 ' + f.np + ' · 脚本 ' + f.ns;
+  $('#pHome').classList.remove('on'); $('#pDetail').classList.add('on');
+  $('#back').classList.add('on');
+
+  // 父节点表
+  const par = new Int32Array(f.t.length).fill(-1);
+  const ch = f.ch || {};
+  for (const k in ch) { const p = +k; for (const c of ch[k]) if (c < par.length) par[c] = p; }
+  state.parent = par;
+  rebuildParts();
+
+  setTab('plan');
+  buildTree(); buildScripts(); fitView(); draw();
+}
+
+/* 零件集合：默认隐藏地板/天花板这类大薄板，避免把房间盖住 */
+function rebuildParts(){
+  const t = DATA.f[state.fi].t, arr = [];
+  for (let k = 0; k < t.length; k++) {
+    const n = t[k];
+    if (!isPart(n)) continue;
+    const sy = n[10] === undefined ? 99 : n[10];
+    if (!state.plates && sy <= 2 && n[5] * n[6] >= 200) continue;
+    arr.push(k);
+  }
+  arr.sort((a, b) => (t[a][9] || 0) - (t[b][9] || 0));
+  state.parts = arr;
+}
+
+function setTab(t){
+  state.tab = t;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#vPlan').classList.toggle('on', t === 'plan');
+  $('#vTree').classList.toggle('on', t === 'tree');
+  $('#vScript').classList.toggle('on', t === 'script');
+  if (t === 'plan') { resize(); draw(); }
+}
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.t)));
+$('#back').addEventListener('click', () => {
+  $('#pDetail').classList.remove('on'); $('#pHome').classList.add('on'); $('#back').classList.remove('on');
+  state.fi = -1;
+});
+
+/* ---------- 平面图 ---------- */
+const cv = $('#cv'), ctx = cv.getContext('2d');
+let W = 1, H = 1, DPR = 1;
+function resize(){
+  const r = cv.getBoundingClientRect(); if (r.width < 2) return;
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = r.width; H = r.height;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', () => { resize(); draw(); });
+
+function bbox(){
+  const t = DATA.f[state.fi].t, pts = [];
+  for (const k of state.parts) { const n = t[k]; pts.push([n[3], n[4]]); }
+  const n = pts.length;
+  if (!n) return {x0:-50,x1:50,z0:-50,z1:50};
+  let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
+  for (const p of pts) { if(p[0]<minx)minx=p[0]; if(p[0]>maxx)maxx=p[0]; if(p[1]<minz)minz=p[1]; if(p[1]>maxz)maxz=p[1]; }
+  const spanx = Math.max(20, maxx - minx), spanz = Math.max(20, maxz - minz);
+  if (spanx < 1200 && spanz < 1200) {
+    return {x0:minx - 10, x1:maxx + 10, z0:minz - 10, z1:maxz + 10};
+  }
+  // 场景里零件散得很开（例如把很多房间堆在同一个文件里）：取最密集的一块作为默认视野
+  const G = 32;
+  const hist = new Int32Array(G * G);
+  const ix = p => Math.min(G - 1, Math.floor((p[0] - minx) / spanx * G));
+  const iz = p => Math.min(G - 1, Math.floor((p[1] - minz) / spanz * G));
+  for (const p of pts) hist[iz(p) * G + ix(p)]++;
+  let bi = 0, bv = -1;
+  for (let i = 0; i < hist.length; i++) if (hist[i] > bv) { bv = hist[i]; bi = i; }
+  const cx = bi % G, cz = (bi / G) | 0;
+  const need = Math.max(12, n * 0.55);
+  for (let r = 1; r <= 12; r++) {
+    let c = 0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const p of pts) {
+      const a = ix(p), b = iz(p);
+      if (Math.abs(a - cx) <= r && Math.abs(b - cz) <= r) {
+        c++;
+        if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+        if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1];
+      }
+    }
+    if (c >= need || r === 12) {
+      const pad = Math.max(10, Math.min(x1 - x0, z1 - z0) * .12);
+      return {x0:x0 - pad, x1:x1 + pad, z0:z0 - pad, z1:z1 + pad};
+    }
+  }
+  return {x0:minx - 10, x1:maxx + 10, z0:minz - 10, z1:maxz + 10};
+}
+function fitView(){
+  resize();
+  const b = bbox(), w = Math.max(4, b.x1 - b.x0), h = Math.max(4, b.z1 - b.z0);
+  state.view.s = Math.min((W - 24) / w, (H - 24) / h);
+  state.view.x = (b.x0 + b.x1) / 2; state.view.z = (b.z0 + b.z1) / 2;
+  $('#hud').innerHTML = '零件 ' + state.parts.length + ' · 缩放 ' + state.view.s.toFixed(2) + 'px/格<br>单指拖动 · 双指缩放 · 点零件看详情';
+}
+const sx = wx => W / 2 + (wx - state.view.x) * state.view.s;
+const sy = wz => H / 2 + (wz - state.view.z) * state.view.s;
+
+function draw(){
+  if (state.fi < 0 || state.tab !== 'plan') return;
+  const f = DATA.f[state.fi], t = f.t;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#101419'; ctx.fillRect(0, 0, W, H);
+
+  // 画地面网格
+  ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 1;
+  const step = 20 * state.view.s;
+  if (step > 8) {
+    const o0 = sx(0), o1 = sy(0);
+    ctx.beginPath();
+    for (let x = o0 % step; x < W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = o1 % step; y < H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+  }
+
+  const s = state.view.s;
+  let drawn = 0;
+  for (const k of state.parts) {
+    const n = t[k];
+    const px = sx(n[3]), pz = sy(n[4]);
+    let w = n[5] * s, h = n[6] * s;
+    if (w < 1) w = 1; if (h < 1) h = 1;
+    const x = px - w / 2, y = pz - h / 2;
+    if (x > W || y > H || x + w < 0 || y + h < 0) continue;
+    ctx.fillStyle = colOf(n);
+    ctx.fillRect(x, y, w, h);
+    if (w > 3 && h > 3) { ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1); }
+    drawn++;
+  }
+  if (state.sel >= 0 && t[state.sel]) {
+    const n = t[state.sel];
+    ctx.strokeStyle = '#ff4d5e'; ctx.lineWidth = 2;
+    ctx.strokeRect(sx(n[3]) - n[5] * s / 2 - 1, sy(n[4]) - n[6] * s / 2 - 1, n[5] * s + 2, n[6] * s + 2);
+  }
+  $('#hud').innerHTML = '零件 ' + state.parts.length + ' · 绘制 ' + drawn + ' · ' + state.view.s.toFixed(2) + 'px/格<br>单指拖动 · 双指缩放 · 点零件看详情';
+}
+
+/* 手势 */
+let ptrs = new Map(), lastDist = 0, moved = 0, downT = 0;
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  moved = 0; downT = Date.now();
+  if (ptrs.size === 2) { const a=[...ptrs.values()]; lastDist = Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y); }
+});
+cv.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  moved += Math.abs(dx) + Math.abs(dy);
+  if (ptrs.size === 1) {
+    state.view.x -= dx / state.view.s; state.view.z -= dy / state.view.s; draw();
+  } else if (ptrs.size === 2) {
+    const a = [...ptrs.values()], d = Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y);
+    if (lastDist > 0) {
+      const k = d / lastDist;
+      state.view.s = Math.min(40, Math.max(.05, state.view.s * k));
+      lastDist = d; draw();
+    }
+  }
+});
+cv.addEventListener('pointerup', e => {
+  const p = ptrs.get(e.pointerId); ptrs.delete(e.pointerId); lastDist = 0;
+  if (moved < 8 && Date.now() - downT < 400) pick(e);
+});
+cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); lastDist = 0; });
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const k = e.deltaY > 0 ? .88 : 1.14;
+  state.view.s = Math.min(40, Math.max(.05, state.view.s * k)); draw();
+}, {passive:false});
+
+function pick(e){
+  const r = cv.getBoundingClientRect();
+  const cx = e.clientX - r.left, cy = e.clientY - r.top;
+  const wx = (cx - W / 2) / state.view.s + state.view.x;
+  const wz = (cy - H / 2) / state.view.s + state.view.z;
+  const t = DATA.f[state.fi].t;
+  for (let i = state.parts.length - 1; i >= 0; i--) {
+    const k = state.parts[i], n = t[k];
+    if (Math.abs(wx - n[3]) <= n[5] / 2 + .01 && Math.abs(wz - n[4]) <= n[6] / 2 + .01) {
+      state.sel = k; showSel(k); draw(); return;
+    }
+  }
+  state.sel = -1; $('#sel').classList.remove('on'); draw();
+}
+function pathOf(k){
+  const t = DATA.f[state.fi].t, out = []; let p = state.parent[k], n = 0;
+  while (p >= 0 && n++ < 8) { out.unshift(nameOf(t[p])); p = state.parent[p]; }
+  return out.join(' / ');
+}
+function showSel(k){
+  const n = DATA.f[state.fi].t[k];
+  const el = $('#sel');
+  el.innerHTML = '<b>' + esc(nameOf(n)) + '</b> <i>' + clsOf(n) + '</i><br><i>'
+    + (pathOf(k) || '顶层') + '</i><br><i>位置 X ' + n[3] + ' · Z ' + n[4] + ' · 高度 Y ' + (n[9] || 0) + '</i><br><i>尺寸 ' + n[5] + ' × ' + (n[10] || 0) + ' × ' + n[6] + ' 格</i>';
+  el.classList.add('on');
+}
+$('#zin').addEventListener('click', () => { state.view.s = Math.min(40, state.view.s * 1.35); draw(); });
+$('#zout').addEventListener('click', () => { state.view.s = Math.max(.05, state.view.s / 1.35); draw(); });
+$('#zfit').addEventListener('click', () => { fitView(); draw(); });
+$('#zplate').addEventListener('click', () => {
+  state.plates = !state.plates;
+  $('#zplate').style.background = state.plates ? '#7c5cff' : 'rgba(20,24,32,.92)';
+  $('#zplate').style.borderColor = state.plates ? '#7c5cff' : '#252c3b';
+  rebuildParts(); fitView(); draw();
+});
+
+/* ---------- 结构树 ---------- */
+function buildTree(){
+  const f = DATA.f[state.fi], t = f.t;
+  state.exp.add(-1);
+  // 默认展开第一层
+  const ch = f.ch || {};
+  state.exp.add('root');
+  const host = $('#tree');
+  host.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  renderLevel(-1, 0, t, ch, frag);
+  host.appendChild(frag);
+}
+function renderLevel(pi, depth, t, ch, frag){
+  const kids = pi === -1 ? rootsOf(t, ch) : (ch[String(pi)] || []);
+  const lim = depth === 0 ? 400 : 200;
+  for (let i = 0; i < kids.length && i < lim; i++) {
+    const k = kids[i], n = t[k];
+    const hasKids = (ch[String(k)] || []).length > 0;
+    const open = state.exp.has(k);
+    const row = document.createElement('div');
+    row.className = 'nd';
+    row.style.paddingLeft = (4 + depth * 13) + 'px';
+    const c = clsOf(n);
+    row.innerHTML = '<div class="tw">' + (hasKids ? (open ? '▼' : '▶') : '') + '</div>'
+      + '<div class="lb"><span class="' + clsColor(c) + '">' + esc(nameOf(n)) + '</span>'
+      + '<em>' + esc(c) + '</em>'
+      + (isPart(n) ? '<s>' + n[5] + ' × ' + n[6] + ' 格 · X ' + n[3] + ' Z ' + n[4] + '</s>' : '')
+      + (c === 'Script' || c === 'LocalScript' || c === 'ModuleScript' ? '<s>' + (n[8] || 0) + ' 字符</s>' : '')
+      + '</div>';
+    row.addEventListener('click', (ev) => {
+      if (!hasKids) return;
+      if (state.exp.has(k)) state.exp.delete(k); else state.exp.add(k);
+      refreshTree();
+    });
+    frag.appendChild(row);
+    if (hasKids && open) renderLevel(k, depth + 1, t, ch, frag);
+  }
+  if (kids.length > lim) {
+    const m = document.createElement('div');
+    m.className = 'more'; m.style.marginLeft = (4 + depth * 13) + 'px';
+    m.textContent = '还有 ' + (kids.length - lim) + ' 项（结构树仅显示前 ' + lim + ' 项）';
+    frag.appendChild(m);
+  }
+}
+function rootsOf(t, ch){
+  const out = [];
+  for (let i = 0; i < t.length; i++) if (state.parent[i] < 0) out.push(i);
+  return out;
+}
+function refreshTree(){
+  const f = DATA.f[state.fi], host = $('#tree');
+  host.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  renderLevel(-1, 0, f.t, f.ch || {}, frag);
+  host.appendChild(frag);
+}
+
+/* ---------- 脚本 ---------- */
+function buildScripts(){
+  const f = DATA.f[state.fi], t = f.t, host = $('#slist');
+  const arr = [];
+  for (let i = 0; i < t.length; i++) {
+    const c = clsOf(t[i]);
+    if (c === 'Script' || c === 'LocalScript' || c === 'ModuleScript') arr.push(i);
+  }
+  arr.sort((a, b) => (t[b][8] || 0) - (t[a][8] || 0));
+  let html = '<div class="note">共 ' + arr.length + ' 个脚本，按体积排序。脚本源码不在这个页面里，已单独导出成 .lua 文本（见附带的脚本包）。</div>';
+  if (!arr.length) html += '<div class="empty">这个文件里没有脚本</div>';
+  for (const k of arr) {
+    const n = t[k];
+    html += '<div class="sc"><b>' + esc(nameOf(n)) + ' <span style="color:#6b7590;font-weight:400">' + clsOf(n) + '</span></b>'
+      + '<span>' + Math.round((n[8] || 0) / 1024 * 10) / 10 + ' KB · ' + esc(pathOf(k) || '顶层') + '</span></div>';
+  }
+  host.innerHTML = html;
+}
+
+/* ---------- 启动 ---------- */
+renderHome();
+</script>
+</body>
+</html>
